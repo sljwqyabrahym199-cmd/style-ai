@@ -124,8 +124,35 @@ function outfits(){const by=c=>items.filter(i=>i.category===c);const out=[];
  return out.map(s=>{const r=[...s];for(const c of['bag','acc']){const best=by(c).sort((x,y)=>score([...s,y])-score([...s,x]))[0];if(best&&score([...s,best])>=score(s))r.push(best)}return r})}
 const board=set=>el('div',{className:'board'},...set.map(i=>el('img',{src:i.image,alt:i.name||i.color})));
 const box=el('div',{id:'sets',hidden:true});
+let aiSets=[],busy=false,aiMsg='';
+const getKey=()=>{try{return localStorage.getItem('styleai-key')||''}catch{return''}};
+let key=getKey();
+const small=src=>new Promise((res,rej)=>{const m=new Image;m.onload=()=>{const k=Math.min(1,384/Math.max(m.width,m.height)),c=document.createElement('canvas');c.width=Math.round(m.width*k);c.height=Math.round(m.height*k);c.getContext('2d').drawImage(m,0,0,c.width,c.height);res(c.toDataURL('image/jpeg',.7).split(',')[1])};m.onerror=rej;m.src=src});
+async function askAI(){
+ if(!key){aiMsg='اول کلید رایگان را وارد کن.';return draw()}
+ busy=true;aiMsg='';draw();
+ try{
+  const use=[];for(const c of['top','pants','shoes','bag','acc'])use.push(...items.filter(i=>i.category===c).slice(0,c==='bag'||c==='acc'?3:6));
+  const parts=[{text:`تو استایلیست هستی. از عکس لباس‌های زیر حداکثر ۳ ست زیبا با سبک «${style}» بساز. هر ست دقیقاً یک top و یک pants و یک shoes دارد و می‌تواند bag و acc هم داشته باشد. فقط JSON بده: {"sets":[{"items":[شماره‌ها],"reason":"دلیل کوتاه فارسی"}]}`}];
+  for(const[n,i]of use.entries())parts.push({text:`شماره ${n} دسته ${i.category}`},{inline_data:{mime_type:'image/jpeg',data:await small(i.image)}});
+  const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify({contents:[{parts}],generationConfig:{responseMimeType:'application/json'}})});
+  if(!r.ok)throw Error(r.status===429?'سقف استفاده رایگان پر شده؛ بعداً دوباره امتحان کن.':`گوگل درخواست را قبول نکرد (خطای ${r.status}). کلید و دسترسی کشورت را بررسی کن.`);
+  const t=(await r.json()).candidates[0].content.parts.map(p=>p.text||'').join('');
+  aiSets=JSON.parse(t).sets.map(x=>({set:[...new Set(x.items)].map(n=>use[n]).filter(Boolean),reason:String(x.reason||'')})).filter(x=>['top','pants','shoes'].every(c=>x.set.filter(i=>i.category===c).length===1));
+  if(!aiSets.length)aiMsg='ست کاملی ساخته نشد؛ دوباره امتحان کن.';
+ }catch(e){aiMsg=/[\u0600-\u06FF]/.test(e.message)?e.message:'ارتباط با هوش مصنوعی برقرار نشد. اینترنت را بررسی کن و دوباره امتحان کن.'}
+ busy=false;draw()}
+function aiBox(){
+ const b=el('div',{},el('h2',{textContent:'پیشنهاد هوش مصنوعی'}));
+ if(!key){const inp=el('input',{type:'password',placeholder:'کلید Gemini را اینجا بچسبان',dir:'ltr'});
+  b.append(el('p',{className:'note'},'کلید رایگان را از ',el('a',{href:'https://aistudio.google.com/apikey',target:'_blank',textContent:'Google AI Studio'}),' بگیر. فقط روی همین گوشی ذخیره می‌شود.'),el('label',{className:'field'},inp),el('button',{className:'btn',textContent:'ذخیره کلید',onclick:()=>{key=inp.value.trim();try{localStorage.setItem('styleai-key',key)}catch{}aiMsg='';draw()}}))}
+ else b.append(el('div',{className:'row'},el('button',{className:'btn gold',disabled:busy,textContent:busy?'در حال چیدن ست‌ها…':'بچین با هوش مصنوعی',onclick:askAI}),el('button',{className:'link',textContent:'تغییر کلید',onclick:()=>{key='';draw()}})),el('p',{className:'note',textContent:'عکس‌ها برای گوگل فرستاده می‌شوند و در سطح رایگان ممکن است بررسی شوند؛ عکسی که صورت یا چیز خصوصی دارد نگذار.'}));
+ if(aiMsg)b.append(el('p',{className:'msg',textContent:aiMsg}));
+ for(const x of aiSets){const ids=x.set.map(i=>i.id);b.append(board(x.set),el('p',{textContent:x.reason}),el('button',{className:'btn',textContent:'ذخیره ست',onclick:e=>{const v=saved();if(!v.some(s=>s.join()===ids.join())&&!store([ids,...v])){aiMsg='مرورگر اجازه ذخیره نداد.'}draw()}}))}
+ return b}
+
 function draw(){
- const chips=el('div',{className:'chips scroll'},...Object.keys(STY).map(n=>{const b=el('button',{textContent:n,onclick:()=>{style=n;page=0;draw()}});b.setAttribute('aria-pressed',n===style);return b}));
+ const chips=el('div',{className:'chips scroll'},...Object.keys(STY).map(n=>{const b=el('button',{textContent:n,onclick:()=>{style=n;page=0;aiSets=[];aiMsg='';draw()}});b.setAttribute('aria-pressed',n===style);return b}));
  const app=el('div',{className:'app'},el('header',{},el('h2',{textContent:'ساخت ست'}),el('button',{className:'btn',textContent:'بستن',onclick:close})),chips);
  const all=outfits();
  if(!all.length){const n=c=>items.filter(i=>i.category===c).length.toLocaleString('fa-IR');
@@ -135,10 +162,11 @@ function draw(){
   app.append(board(set),el('p',{className:'note',textContent:'پیشنهاد بر اساس قانون‌های ساده رنگ و دسته است، نه هوش مصنوعی.'}),
   el('div',{className:'row'},el('button',{className:'btn gold',textContent:'ذخیره ست',onclick:()=>{const v=saved();let t='این ست قبلاً ذخیره شده.';if(!v.some(s=>s.join()===ids.join()))t=store([ids,...v])?'ست ذخیره شد.':'مرورگر اجازه ذخیره نداد.';draw();const m=box.querySelector('.msg');m.textContent=t;m.hidden=false}}),
   el('button',{className:'btn',textContent:'پیشنهاد بعدی',onclick:()=>{page++;draw()}})),msg)}
+ if(all.length)app.append(aiBox());
  const list=saved().map(ids=>ids.map(id=>items.find(i=>i.id===id))).filter(s=>s.every(Boolean));
  if(list.length)app.append(el('h2',{textContent:'ست‌های من'}),...list.map(s=>el('div',{},board(s),el('button',{className:'link danger',textContent:'حذف ست',onclick:()=>{const k=s.map(i=>i.id).join();store(saved().filter(x=>x.join()!==k));draw()}}))));
  box.replaceChildren(app)}
-async function open(){items=await load();page=0;draw();box.hidden=false;document.body.style.overflow='hidden'}
+async function open(){items=await load();page=0;aiSets=[];aiMsg='';draw();box.hidden=false;document.body.style.overflow='hidden'}
 function close(){box.hidden=true;document.body.style.overflow=''}
 document.head.append(el('style',{textContent:'#sets{position:fixed;inset:0;z-index:20;background:var(--bg);overflow:auto;padding-block:env(safe-area-inset-top,0px) calc(24px + env(safe-area-inset-bottom,0px))}#sets h2{margin:0}#sets .row{margin-top:8px}#sets>.app>h2{margin:28px 0 0}'}));
 document.body.append(box);
