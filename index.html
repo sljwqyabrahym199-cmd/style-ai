@@ -109,4 +109,39 @@ react/cjs/react-jsx-runtime.production.min.js:
    *)
 */
 </script>
+<script>(()=>{
+const STY={'اسپرت':['مشکی','سفید','خاکستری','آبی','قرمز','سبز'],'رسمی':['مشکی','سفید','سرمه‌ای','خاکستری','قهوه‌ای'],'روزمره':['آبی','سفید','کرم','سبز','خاکستری','قهوه‌ای','مشکی'],'مجلسی':['مشکی','طلایی','قرمز','سرمه‌ای','بنفش','سفید'],'مینیمال':['مشکی','سفید','کرم','خاکستری']};
+const NEU=['مشکی','سفید','خاکستری','کرم','قهوه‌ای','سرمه‌ای'];
+let items=[],style='روزمره',page=0;
+const el=(t,a={},...k)=>{const e=Object.assign(document.createElement(t),a);e.append(...k);return e};
+const load=()=>new Promise(res=>{const r=indexedDB.open('styleai-user',1);r.onupgradeneeded=()=>r.result.createObjectStore('items',{keyPath:'id'});r.onerror=()=>res([]);r.onsuccess=()=>{const q=r.result.transaction('items').objectStore('items').getAll();q.onsuccess=()=>{r.result.close();res(q.result)};q.onerror=()=>res([])}});
+const saved=()=>{try{return JSON.parse(localStorage.getItem('styleai-sets'))||[]}catch{return[]}};
+const store=v=>{try{localStorage.setItem('styleai-sets',JSON.stringify(v));return true}catch{return false}};
+const score=s=>{const loud=new Set(s.map(i=>i.color).filter(c=>!NEU.includes(c)));return s.reduce((n,i)=>n+(STY[style].includes(i.color)?2:0),0)-(loud.size>1?5*(loud.size-1):0)};
+function outfits(){const by=c=>items.filter(i=>i.category===c);const out=[];
+ for(const a of by('top'))for(const b of by('pants'))for(const c of by('shoes'))out.push([a,b,c]);
+ out.sort((x,y)=>score(y)-score(x));
+ return out.map(s=>{const r=[...s];for(const c of['bag','acc']){const best=by(c).sort((x,y)=>score([...s,y])-score([...s,x]))[0];if(best&&score([...s,best])>=score(s))r.push(best)}return r})}
+const board=set=>el('div',{className:'board'},...set.map(i=>el('img',{src:i.image,alt:i.name||i.color})));
+const box=el('div',{id:'sets',hidden:true});
+function draw(){
+ const chips=el('div',{className:'chips scroll'},...Object.keys(STY).map(n=>{const b=el('button',{textContent:n,onclick:()=>{style=n;page=0;draw()}});b.setAttribute('aria-pressed',n===style);return b}));
+ const app=el('div',{className:'app'},el('header',{},el('h2',{textContent:'ساخت ست'}),el('button',{className:'btn',textContent:'بستن',onclick:close})),chips);
+ const all=outfits();
+ if(!all.length){const n=c=>items.filter(i=>i.category===c).length.toLocaleString('fa-IR');
+  app.append(el('p',{className:'empty',textContent:`برای ساخت ست حداقل یک لباس، یک شلوار و یک کفش در «کمد من» ذخیره کن. الان: ${n('top')} لباس، ${n('pants')} شلوار، ${n('shoes')} کفش.`}))}
+ else{const set=all[page%all.length],ids=set.map(i=>i.id);
+  const msg=el('p',{className:'msg',hidden:true});
+  app.append(board(set),el('p',{className:'note',textContent:'پیشنهاد بر اساس قانون‌های ساده رنگ و دسته است، نه هوش مصنوعی.'}),
+  el('div',{className:'row'},el('button',{className:'btn gold',textContent:'ذخیره ست',onclick:()=>{const v=saved();let t='این ست قبلاً ذخیره شده.';if(!v.some(s=>s.join()===ids.join()))t=store([ids,...v])?'ست ذخیره شد.':'مرورگر اجازه ذخیره نداد.';draw();const m=box.querySelector('.msg');m.textContent=t;m.hidden=false}}),
+  el('button',{className:'btn',textContent:'پیشنهاد بعدی',onclick:()=>{page++;draw()}})),msg)}
+ const list=saved().map(ids=>ids.map(id=>items.find(i=>i.id===id))).filter(s=>s.every(Boolean));
+ if(list.length)app.append(el('h2',{textContent:'ست‌های من'}),...list.map(s=>el('div',{},board(s),el('button',{className:'link danger',textContent:'حذف ست',onclick:()=>{const k=s.map(i=>i.id).join();store(saved().filter(x=>x.join()!==k));draw()}}))));
+ box.replaceChildren(app)}
+async function open(){items=await load();page=0;draw();box.hidden=false;document.body.style.overflow='hidden'}
+function close(){box.hidden=true;document.body.style.overflow=''}
+document.head.append(el('style',{textContent:'#sets{position:fixed;inset:0;z-index:20;background:var(--bg);overflow:auto;padding-block:env(safe-area-inset-top,0px) calc(24px + env(safe-area-inset-bottom,0px))}#sets h2{margin:0}#sets .row{margin-top:8px}#sets>.app>h2{margin:28px 0 0}'}));
+document.body.append(box);
+const add=()=>{const nav=document.querySelector('nav');if(nav)nav.append(el('button',{textContent:'ساخت ست',onclick:open}));else setTimeout(add,100)};add();
+})();</script>
 </body></html>
